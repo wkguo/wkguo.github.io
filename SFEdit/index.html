@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SFEdit: Flow Policy Optimization with Steerable Editing</title>
+<meta name="description" content="SFEdit (ICLR 2027): flow policies learn the value their actions reach after a priced edit, and one proximal operator supplies the learning signal, the executed action, and the bootstrap action.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Flow Policy Optimization with Steerable Editing (SFEdit)">
+<meta property="og:description" content="One proximal operator supplies the learning signal, the executed action, and the bootstrap action of a flow policy. ICLR 2027.">
+<meta property="og:url" content="https://wkguo.github.io/SFEdit/">
+<meta property="og:image" content="https://wkguo.github.io/SFEdit/static/img/teaser_og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="static/img/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@600;700&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<link rel="stylesheet" href="static/css/style.css">
+</head>
+<body>
+
+<header class="band hero">
+  <div class="wrap">
+    <p class="venue">ICLR 2027</p>
+    <h1>Flow Policy Optimization with Steerable Editing</h1>
+    <p class="authors"><span>Wenkai Guo</span><span>Ziwei Wang<sup title="Corresponding author">*</sup></span></p>
+    <p class="affil">Nanyang Technological University<br><small>*Corresponding author</small></p>
+    <nav class="links" aria-label="Paper and code">
+      <a class="btn primary" href="https://openreview.net/pdf?id=L9X4O4FNkF" id="arxiv-link">Paper</a>
+      <a class="btn" href="https://openreview.net/forum?id=L9X4O4FNkF">OpenReview</a>
+      <a class="btn" href="https://github.com/wkguo/SFEdit_sim">Code: simulation</a>
+      <a class="btn" href="https://github.com/wkguo/SFEdit_real">Code: real robot</a>
+      <a class="btn" href="#bibtex">BibTeX</a>
+    </nav>
+    <figure class="paper teaser">
+      <img src="static/img/teaser.webp" width="2400" height="1445" alt="Top: three panels comparing the critic tilt, a local edit, and SFEdit on a critic with a broad mode and a narrower, higher mode; SFEdit moves the flow sample into the high mode from a dashed steerable region. Bottom left: final OGBench success against steps to reach 50% success, with SFEdit highest and fastest. Bottom right: real-robot tasks, success rising from 18% to 51% on Plate Stacking and from 29% to 84% on Screw Sorting.">
+      <figcaption><b>SFEdit edits an action only when the value it reaches pays for the move.</b> Top: one critic \(Q\) with a broad mode (rings) and a narrower, higher mode. The critic tilt pulls the flow sample into the broad mode, and a local edit corrects it within a fixed radius; SFEdit trains the flow on the proximal displacement and executes the edited action, which reaches the high mode from the steerable region (dashed). Bottom: final OGBench success against environment steps needed to first reach 50% success, and real-robot success of the frozen \(\pi_{0.5}\) teacher (left) and of SFEdit (right).</figcaption>
+    </figure>
+  </div>
+</header>
+
+<nav class="toc scroll" aria-label="Sections">
+  <a href="#abstract">Abstract</a><a href="#video">Video</a><a href="#idea">Idea</a><a href="#explorer">1D explorer</a><a href="#operator">One operator</a><a href="#iqam">iQAM</a><a href="#ogbench">OGBench</a><a href="#robot">Real robot</a><a href="#bibtex">BibTeX</a>
+</nav>
+
+<main>
+
+<section id="abstract" class="band">
+  <div class="wrap narrow">
+    <h2>Abstract</h2>
+    <p>Flow policies model multimodal actions and scale to generalist robot control, but optimizing them with online reinforcement learning remains costly in both interaction data and multi-step generation. Prior methods tilt the flow toward high-value actions or edit its samples, yet an action with low current value is still worth generating if an edit moves it into a high-value region. We introduce <em>Steerable Flow Editing</em> (SFEdit), which accounts for this by deriving both the tilt and the edit from a single proximal policy-improvement objective. A Wasserstein-smoothed KL regularizer yields an exact <em>tilt–transport</em> factorization: the flow favors actions by the value attainable after correction, net of the movement cost, and a proximal map performs the correction. The scaled proximal displacement provides the actor learning signal, and the same map determines the actions used for interaction and critic backups. We realize the resulting tilt through adjoint matching and introduce iQAM, an integrating-factor discretization that reduces the degradation of few-step learning without additional vector–Jacobian products. On 50 OGBench tasks across ten domains, SFEdit sets the state of the art with the highest final aggregate success online and in offline-to-online training on seven domains. On two fine-grained real-robot manipulation tasks, it nearly triples the success of a frozen \(\pi_{0.5}\) policy within 45 minutes of online training.</p>
+  </div>
+  <div class="wrap" id="video">
+    <figure class="video">
+      <video controls playsinline preload="metadata" poster="static/img/video_poster.jpg" aria-label="SFEdit overview video: the one-dimensional example, the three uses of the edit, OGBench results, and real-robot online learning.">
+        <source src="static/videos/sfedit_video.mp4" type="video/mp4">
+      </video>
+    </figure>
+  </div>
+</section>
+
+<section id="idea" class="band tint">
+  <div class="wrap narrow">
+    <h2>What should a flow learn when its actions will be edited?</h2>
+    <p><em>Tilting</em> trains the flow so that its samples favor actions the critic values. <em>Editing</em> corrects each sample before execution and leaves the flow unchanged. Suppose the critic has a broad region of moderate value and a narrow peak of high value. An action just outside the peak has low value, so the tilt suppresses it, yet an edit would carry it onto the peak. Once samples are edited, an action is worth generating for the value it reaches after the edit.</p>
+    <p>SFEdit poses policy improvement jointly over the law \(\mu\) that the flow generates and the law \(\pi\) that is executed, with a KL penalty toward a reference and a quadratic cost on the movement between the two:</p>
+    <div class="eq big">
+      <div class="M">\max_{\mu,\pi}\;\Big\{\;\underbrace{\htmlClass{c-val}{\beta\,\E_{\pi} Q}}_{\text{value}}\;-\;\underbrace{\htmlClass{c-kl}{\KL(\mu\,\Vert\,\pref)}}_{\text{reallocate}}\;-\;\underbrace{\htmlClass{c-w2}{\frac{W_2^2(\mu,\pi)}{2\kappa}}}_{\text{move}}\;\Big\}</div>
+      <p class="eqnote"><span class="k-val">Value</span> of the executed action under the critic. <span class="k-kl">KL</span> controls how probability is reallocated, the tilting step. <span class="k-w2">\(W_2\)</span> charges for moving actions, the editing step; \(\beta,\kappa&gt;0\), and \(\kappa\) is the movement scale.</p>
+    </div>
+
+    <h3>The optimizer factorizes exactly</h3>
+    <p>For an anchor \(a\), an action proposed by the flow, the upper Moreau envelope scores the best penalized correction,</p>
+    <div class="M">\env(a)=\max_{b\in\A}\Big\{\beta Q(b)-\frac{\lVert b-a\rVert^2}{2\kappa}\Big\},</div>
+    <p>and the proximal map \(\prox(a)\) returns a maximizing action, the endpoint of that correction.</p>
+    <div class="theorem">
+      <p class="thm-title">Theorem 1 (tilt–transport factorization)</p>
+      <div class="split">
+        <div>
+          <p class="lab">What the flow learns: the envelope tilt</p>
+          <div class="M">d\mu^+(a)=\frac{e^{\env(a)}\,d\pref(a)}{\E_{\pref}e^{\env}}</div>
+        </div>
+        <div>
+          <p class="lab">What is executed: the proximal transport</p>
+          <div class="M">\pi^+=(\prox)_\#\,\mu^+</div>
+        </div>
+      </div>
+      <p class="small">An optimizer of the joint problem, for any measurable selection of maximizers; the optimal value is \(\log \E_{\pref}e^{\env}\), and \(\mu^+\) is unique.</p>
+    </div>
+    <p>The envelope tilt allocates probability according to what the subsequent correction can achieve, and the proximal transport carries out that correction. The movement scale interpolates between the two mechanisms:</p>
+    <div class="spectrum" role="img" aria-label="As kappa goes to zero the solution is the ordinary critic tilt; as kappa grows the reference is kept and samples move greedily to critic maxima.">
+      <div class="end"><b>\(\kappa\to0\)</b><span>\(\env\to\beta Q\) and \(\prox\to\mathrm{id}\): the ordinary critic tilt</span></div>
+      <div class="bar"><i></i></div>
+      <div class="end r"><b>\(\kappa\to\infty\)</b><span>\(\mu^+\to\pref\) and \(\prox\) moves samples greedily to critic maxima</span></div>
+    </div>
+
+    <h3>Tilting by the unedited critic leaves a gap</h3>
+    <p>Train the flow toward the critic tilt \(d\mu_Q\propto e^{\beta Q}d\pref\), as if its samples were executed directly, and edit afterwards, even with the exact proximal map. With the correction gain \(\Delta=\env-\beta Q\ge0\), the pair \((\mu_Q,(\prox)_\#\mu_Q)\) falls short of the optimum by</p>
+    <div class="M">\KL(\mu_Q\Vert\mu^+)=\log\E_{\mu_Q}e^{\Delta}-\E_{\mu_Q}\Delta\;\ge\;0,</div>
+    <p>with equality exactly when all samples gain equally from editing (Proposition 2). The gain is large where the critic rises steeply from the anchor, so the envelope tilt favors such anchors. Since the result compares target laws, it holds for any learner of the critic tilt.</p>
+  </div>
+</section>
+
+<section id="explorer" class="band">
+  <div class="wrap">
+    <div class="narrow">
+      <h2>Explore the exact solution in one dimension</h2>
+      <p>The example of the paper's Figure 2, solved exactly on a grid of 1,001 actions in your browser: a critic with a broad mode and a narrow, higher peak on \(\A=[-1,1]\). The critic tilt favors the broad mode, whereas the envelope tilt moves mass toward actions from which the edit reaches the peak. Hover or tap the left panel to edit any action.</p>
+    </div>
+    <div class="controls">
+      <label for="kappa">Movement scale <span class="m">\kappa</span> <output id="kappa-out">0.020</output></label>
+      <input id="kappa" type="range" min="0" max="1000" step="1" value="417" aria-describedby="kappa-help">
+      <label for="beta">Inverse temperature <span class="m">\beta</span> <output id="beta-out">3.0</output></label>
+      <input id="beta" type="range" min="0.5" max="10" step="0.1" value="3">
+      <div class="presets" id="kappa-help">
+        <span>Presets</span>
+        <button type="button" data-k="0.005">κ = 0.005</button>
+        <button type="button" data-k="0.02" class="on">κ = 0.02, β = 3 (paper)</button>
+        <button type="button" data-k="0.08">κ = 0.08</button>
+      </div>
+    </div>
+    <div class="panels">
+      <figure class="panel">
+        <figcaption><b>Value after correction.</b> <span class="key ink">critic <span class="m">Q</span></span> <span class="key vio">envelope <span class="m">U_\kappa/\beta</span></span>; shading is the correction gain.</figcaption>
+        <svg id="pa" role="img" aria-label="Critic and its upper Moreau envelope with edit arrows"></svg>
+      </figure>
+      <figure class="panel">
+        <figcaption><b>Where the flow samples.</b> <span class="key gray">reference <span class="m">\pref</span></span> <span class="key grn">critic tilt <span class="m">\mu_Q</span></span> <span class="key vio">envelope tilt <span class="m">\mu^+</span></span></figcaption>
+        <svg id="pb" role="img" aria-label="Densities of the reference, the critic tilt and the envelope tilt"></svg>
+      </figure>
+      <figure class="panel">
+        <figcaption><b>Executed value</b> <span class="m">\E\,Q</span> of the executed action.</figcaption>
+        <div class="bars" id="pc"></div>
+        <p class="gapline">Gap of the unedited tilt <span class="m">\KL(\mu_Q\Vert\mu^+)</span> = <output id="gap-out">0.27</output></p>
+      </figure>
+    </div>
+    <div class="narrow">
+      <p>With the edit, the envelope tilt reaches a higher executed value than the critic tilt; without the edit, it falls below the critic tilt. Spending the same regularization budget on both together reaches a higher executed value than spending it on either alone or in sequence:</p>
+      <figure class="paper side">
+        <img src="static/img/frontier.png" width="1400" height="934" loading="lazy" alt="Executed value against regularization budget. The joint KL plus W2 solution lies above the in-sequence, W2-only and KL-only curves; the others need 2.1, 2.4 and 2.9 times its budget to reach its value at beta equal to 3.">
+        <figcaption><b>Joint optimization reaches the highest value at every budget.</b> Best executed value reached within a regularization budget \(\KL(\mu\Vert\pref)+W_2^2(\mu,\pi)/(2\kappa)\) on the critic above, when the two terms are optimized jointly (Theorem 1), in sequence (the critic tilt, then the same edit), or one at a time. The others need two to three times the budget of the joint solution to reach its value.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section id="operator" class="band tint">
+  <div class="wrap narrow">
+    <h2>One proximal operator for learning, acting, and bootstrapping</h2>
+    <p>Adjoint matching learns a tilt from the gradient of its utility, and here the utility is \(\env\). The transport supplies this gradient: wherever the maximizing endpoint is unique,</p>
+    <div class="eq big"><div class="M">\nabla\env(a)=\frac{\prox(a)-a}{\kappa}.</div></div>
+    <p>One proximal solve at an anchor therefore returns both the corrected action and the learning signal. For box-bounded actions, SFEdit solves it by projected gradient ascent from the anchor, \(M=4\) iterations with \(\rho=1/2\):</p>
+    <div class="M">y_{j+1}=\operatorname{clip}\big(y_j+\rho\,(a+\kappa\beta\nabla Q(y_j)-y_j)\big),</div>
+    <p>starting from \(y_0=a\), with \(\aprox(a)=y_M\).</p>
+  </div>
+  <div class="wrap">
+    <div class="opgrid">
+      <figure class="solve">
+        <svg viewBox="0 0 360 250" role="img" aria-label="An anchor action a moves in four solver iterations up the critic toward the proximal endpoint T(a); the displacement equals kappa times the envelope gradient.">
+          <defs>
+            <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="f-vio"/></marker>
+          </defs>
+          <g class="rings">
+            <ellipse cx="250" cy="92" rx="96" ry="70"/>
+            <ellipse cx="250" cy="92" rx="66" ry="47"/>
+            <ellipse cx="250" cy="92" rx="38" ry="27"/>
+            <ellipse cx="250" cy="92" rx="14" ry="10" class="core"/>
+          </g>
+          <text x="346" y="182" class="lbl muted" text-anchor="end">critic Q</text>
+          <path d="M74 196 L218 112" class="disp" marker-end="url(#ah)"/>
+          <g class="iter">
+            <circle cx="122" cy="168" r="3.4"/><circle cx="160" cy="146" r="3.4"/><circle cx="187" cy="130" r="3.4"/><circle cx="205" cy="120" r="3.4"/>
+          </g>
+          <circle cx="74" cy="196" r="7" class="anchor"/>
+          <circle cx="222" cy="110" r="7" class="endpt"/>
+          <text x="60" y="226" class="lbl">anchor a</text>
+          <text x="60" y="244" class="lbl muted">flow sample</text>
+          <text x="236" y="140" class="lbl vio">T̂κ(a)</text>
+          <text x="96" y="140" class="lbl vio" transform="rotate(-30 96 140)">κ ∇Uκ(a)</text>
+        </svg>
+        <figcaption>Four solver iterations move the anchor up the critic. The displacement, divided by \(\kappa\), is the envelope gradient.</figcaption>
+      </figure>
+      <ol class="sites">
+        <li><p class="site">Learn</p><p>The actor's terminal adjoint signal</p><div class="M">\lambda_K=-\frac{\aprox(\bar x_K)-\bar x_K}{\kappa}</div><p class="qam">QAM: \(\lambda_K=-\beta\nabla Q(x_K)\)</p></li>
+        <li><p class="site">Act</p><p>The executed action, stored in replay</p><div class="M">a=\aprox(s,\tilde a),\quad \tilde a\sim\pi_\theta(\cdot\mid s)</div><p class="qam">QAM: \(a=\tilde a\)</p></li>
+        <li><p class="site">Bootstrap</p><p>The next action in the critic's TD target</p><div class="M">a'=\aprox(s',\tilde a'),\quad \tilde a'\sim\pi_\theta(\cdot\mid s')</div><p class="qam">QAM: \(a'=\tilde a'\)</p></li>
+      </ol>
+    </div>
+  </div>
+  <div class="wrap narrow">
+    <p>The critic thus evaluates the executed policy, and SFEdit adds no network to the backbone learning algorithm. In our computational tests, an SFEdit update takes 1–8% longer than a QAM update. Under a fixed critic, the exact update is also a policy improvement step (Proposition 3):</p>
+    <div class="M wide-only">\E_{\pi^+}Q-\E_{\pref}Q\;\ge\;\frac{\KL(\mu^+\Vert\pref)}{\beta}+\frac{\E_{a\sim\mu^+}\lVert\prox(a)-a\rVert^2}{2\kappa\beta}.</div>
+    <div class="M narrow-only">\begin{aligned}\E_{\pi^+}Q-\E_{\pref}Q\;&amp;\ge\;\frac{\KL(\mu^+\Vert\pref)}{\beta}\\&amp;\quad+\frac{\E_{a\sim\mu^+}\lVert\prox(a)-a\rVert^2}{2\kappa\beta}.\end{aligned}</div>
+    <p>The gain in critic value is at least \(1/\beta\) times the regularization paid, and if \(\lVert\nabla Q\rVert\le G\) on \(\A\), every edit is bounded by \(\lVert\prox(a)-a\rVert\le\kappa\beta G\). Both statements concern an exact update under a fixed critic; the experiments assess the online return.</p>
+
+    <h3 id="algorithm">Algorithm 1: SFEdit</h3>
+    <p class="small">Violet marks the envelope target, the transport, and the iQAM factor; each green comment gives QAM's version of the line.</p>
+    <div class="algo scroll">
+      <p class="req"><b>Input:</b> actor \(v_\theta\), reference \(v_{\mathrm{ref}}\), target critics, replay \(\mathcal D\); \(\beta\), <span class="v">\(\kappa\)</span>; steps \(K\), <span class="v">\(M\)</span></p>
+      <ol>
+        <li><span>Sample \(\tilde a\sim\pi_\theta(\cdot\mid s)\); execute <span class="v">\(a=\aprox(s,\tilde a)\)</span>; store \((s,a,r,s',m)\)</span><span class="cm">▹ QAM: \(a=\tilde a\)</span></li>
+        <li><span>Sample a replay batch and \(\tilde a'\sim\pi_\theta(\cdot\mid s')\)</span></li>
+        <li><span>Update critics on the TD loss with <span class="v">\(a'=\aprox(s',\tilde a')\)</span></span><span class="cm">▹ QAM: \(a'=\tilde a'\)</span></li>
+        <li><span>Sample a detached \(K\)-step training path under the current controlled field</span></li>
+        <li><span>Set \(\bar x_K=\operatorname{clip}(x_K)\) and <span class="v">\(\lambda_K=-\big(\aprox(s,\bar x_K)-\bar x_K\big)/\kappa\)</span></span><span class="cm">▹ QAM: \(\lambda_K=-\beta\nabla Q(s,x_K)\)</span></li>
+        <li><span><b>for</b> \(i=K-1,\ldots,0\) <b>do</b></span></li>
+        <li class="in"><span>\(g_i=J_i^\top\lambda_{i+1}\) (one VJP); \(\lambda_i=d_i\lambda_{i+1}+\)<span class="v">\(d_i\)</span>\(\,2h_ig_i\)</span><span class="cm">▹ QAM: \(\lambda_i=d_i\lambda_{i+1}+2h_ig_i\)</span></li>
+        <li><span><b>end for</b></span></li>
+        <li><span>Update the behavior field on \(\mathcal L_{\mathrm{FM}}\) and the actor on \(c_{\mathrm{AM}}\mathcal L_{\mathrm{AM}}\); update target critics and reference</span></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section id="iqam" class="band">
+  <div class="wrap narrow">
+    <h2>iQAM reduces the degradation of few-step adjoint learning</h2>
+    <p>Along a sampled path the adjoint obeys \(\dot\lambda=-2(\nabla_x v_{\mathrm{ref}})^\top\lambda+\lambda/t\). QAM integrates it by an Euler step in \(\lambda\). iQAM removes the scalar term by the substitution \(\lambda=t z\) and takes the Euler step in \(z\), which multiplies the Jacobian increment by \(d_i=t_i/t_{i+1}\) as well, at the same number of vector–Jacobian products.</p>
+    <div class="cards3">
+      <div><p class="lab">Exact, frozen Jacobian</p><div class="M">d_i\,e^{2h_i j}</div></div>
+      <div><p class="lab grn-t">Direct Euler (QAM)</p><div class="M">d_i+2h_i j</div></div>
+      <div><p class="lab vio-t">iQAM</p><div class="M">d_i\,(1+2h_i j)</div></div>
+    </div>
+    <p class="small">Multipliers of one backward step for a scalar eigenvalue \(j\) of the Jacobian, with \(h_i=t_{i+1}-t_i\). iQAM keeps the exact scalar factor and approximates only the exponential.</p>
+    <div class="wplot">
+      <svg id="pw" role="img" aria-label="Quadrature weight of the Jacobian term relative to the step, against r equal to h over tau: direct Euler stays at one, the exact weight is log(1+r)/r, and iQAM is 1/(1+r), closer to the exact weight."></svg>
+      <p class="small">Weight of the Jacobian term on one interval, relative to \(h_i\), when \(J^\top\lambda\) is constant on it, against \(r=h_i/t_i\). iQAM's weight \(1/(1+r)\) is closer to the exact \(\log(1+r)/r\) than direct Euler's \(1\) for every \(r\). The schemes differ most on the early intervals: with \(K=4\), direct Euler weights the Jacobian increment by \(2\), \(3/2\), and \(4/3\) times the iQAM weight.</p>
+    </div>
+    <p>With four instead of ten flow steps, the original adjoint recursion degrades sharply, and iQAM retains most of the performance at the same number of VJPs (first panel of the ablations below).</p>
+  </div>
+</section>
+
+<section id="ogbench" class="band tint">
+  <div class="wrap">
+    <div class="narrow">
+      <h2>Highest final success on 50 OGBench tasks</h2>
+      <p>Every method starts from the same weak per-task checkpoint of offline QAM (at most 10% success), keeps the offline dataset in its replay buffer, and trains for 500k environment steps. Ten domains span maze navigation, sequential manipulation, and combinatorial rearrangement, with five tasks each and five seeds per task. SFEdit's lead over QAM is significant (\(p=1.5\times10^{-4}\)) and largest where QAM leaves the most headroom: in the three domains where QAM ends below 60%, SFEdit gains 20 to 42 points.</p>
+    </div>
+    <div class="narrow aggbox">
+      <p class="lab">Final aggregate success (%), 50 tasks</p>
+      <div class="hbars" id="agg"></div>
+    </div>
+    <figure class="paper wide">
+        <img src="static/img/ogbench_online.png" width="2400" height="791" loading="lazy" alt="Learning curves of thirteen methods on ten OGBench domains and their average over 500k online steps; SFEdit ends highest in the average panel.">
+        <figcaption><b>Online learning on ten OGBench domains</b> (five tasks each, five seeds). The rightmost panel averages the ten domains. SFEdit uses iQAM; SFEdit (QAM) retains the original adjoint update. Bands are 95% intervals over the 25 runs of a domain and, for the aggregate, the propagated domain standard errors.</figcaption>
+      </figure>
+
+    <div class="narrow">
+      <h3>Offline-to-online training</h3>
+      <p>In the full offline-to-online pipeline, one million offline updates followed by 500k online steps, offline training leaves most tasks far from solved, and SFEdit ends the offline phase with the lowest average success of our three methods (21.3%, against 24.0% for QAM and 24.4% for QAM-E). The online phase moves SFEdit from last to first: it finishes highest (86.4%, against 71.9% for QAM and 79.7% for QAM-E), above the QAM-E results released with QAM (78.7%) as well.</p>
+      <div class="scroll"><table class="num o2o" id="o2o"></table></div>
+      <p class="small">Success (%) after 1M offline updates → after 500k online steps, seven domains. Released: results released with QAM. Ours: our code base, including our runs of QAM and QAM-E. Bold: highest final success in each column.</p>
+
+      <h3>Ablations</h3>
+      <p>Editing the samples of the ordinary critic tilt with the same solver (QAM + transport) gives 82.3%; replacing its critic target with the envelope target gives SFEdit (QAM) and raises this to 85.2%, while removing the transport from SFEdit (QAM) lowers it to 82.8%. A random direction of the same magnitude collapses learning, so the transport acts through its direction. Movement also needs a price: a quarter of the default movement scale performs about as well as the default (86.5% against 87.6%), and two and four times the default lower the aggregate to 80.7% and 71.5%.</p>
+    </div>
+    <figure class="paper wide">
+      <img src="static/img/ablations.png" width="2400" height="529" loading="lazy" alt="Four ablation panels: final aggregate success with ten or four flow steps; movement scale kappa; transport added to QAM and RLPD; and transport removed or randomized in direction.">
+      <figcaption><b>Ablations (ten domains).</b> From left: final aggregate success with ten or four flow steps; movement scale \(\kappa\), with QAM for reference; transport added to QAM and RLPD; and transport removed or randomized in direction, with SFEdit for reference. Bands are ±1 standard error across tasks.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="robot" class="band">
+  <div class="wrap">
+    <div class="narrow">
+      <h2>Real robot: nearly triples the success of a frozen π<sub>0.5</sub> in 45 minutes</h2>
+      <p>A Franka Research 3 arm with a wrist-mounted and an external camera performs two fine-grained tasks. <em>Screw Sorting</em> requires repeatedly picking screws of a target size among others and placing them into empty slots of a screw box. <em>Plate Stacking</em> requires stacking plates by color: the shallow plates must be grasped at accurate approach angles, and the next plate must be chosen among distractors. The teacher is \(\pi_{0.5}\) fine-tuned on 100 teleoperated demonstrations and kept frozen. SFEdit and QAM train a compact flow student, about 1/50 of the parameters of the teacher's action expert, on the teacher's frozen representation. Each method gets three runs per task, a 45-minute online budget with no human interventions, and 30 evaluation episodes per final policy.</p>
+    </div>
+    <div class="two even">
+      <div>
+        <p class="lab">Screw Sorting, success (%)</p>
+        <div class="hbars" id="screw"></div>
+      </div>
+      <div>
+        <p class="lab">Plate Stacking, success (%)</p>
+        <div class="hbars" id="plate"></div>
+      </div>
+    </div>
+    <div class="narrow">
+      <p>The distilled student starts at 35.6% on Screw Sorting, so the gain is made online. The lead appears early: after 10 minutes on Screw Sorting, SFEdit reaches 54.4% and QAM 44.4%. Error bars of SFEdit and QAM overlap on both tasks with three runs per method.</p>
+    </div>
+    <figure class="paper wide">
+      <img src="static/img/realworld.webp" width="2200" height="857" loading="lazy" alt="Initial and completed scenes of Plate Stacking and Screw Sorting, and bar charts of success after online adaptation for DSRL, RLT, QAM and SFEdit, with dashed lines for the frozen teacher and the distilled student.">
+      <figcaption><b>Real-robot tasks and success after online adaptation.</b> Left: initial and completed scenes. Right: success after the 45-minute budget, averaged over three runs with 30 evaluation episodes each; error bars show the standard deviation over the three runs. Dashed lines mark the frozen \(\pi_{0.5}\) teacher (Base Policy) and the distilled student before RL.</figcaption>
+    </figure>
+    <div class="narrow">
+      <h3>Online learning on the robot</h3>
+    </div>
+    <div class="vgrid">
+      <figure>
+        <video src="static/videos/plate_stacking_online.mp4" poster="static/img/plate_stacking_online.jpg" width="1280" height="702" controls muted loop playsinline preload="none" data-autoplay aria-label="Plate Stacking: rollouts before online learning, the 45 minutes of learning, and rollouts after it."></video>
+        <figcaption><b>Plate Stacking.</b> Left: rollouts before online learning (5× speed). Middle: the 45 minutes of online learning (20×). Right: rollouts after it (5×).</figcaption>
+      </figure>
+      <figure>
+        <video src="static/videos/screw_sorting_online.mp4" poster="static/img/screw_sorting_online.jpg" width="1280" height="530" controls muted loop playsinline preload="none" data-autoplay aria-label="Screw Sorting: rollouts before online learning, the 45 minutes of learning, and rollouts after it."></video>
+        <figcaption><b>Screw Sorting.</b> Left: rollouts before online learning (5×). Middle: the 45 minutes of online learning (20×). Right: rollouts after it (5×).</figcaption>
+      </figure>
+    </div>
+    <figure class="vclip">
+      <video src="static/videos/screw_sorting_eval.mp4" poster="static/img/screw_sorting_eval.jpg" width="1280" height="644" controls muted loop playsinline preload="none" data-autoplay aria-label="Screw Sorting after online learning: consecutive evaluation trials with a running count of successes."></video>
+      <figcaption><b>Screw Sorting after online learning: consecutive evaluation trials.</b> The first trial plays at 1× speed, the others at 10×; the counter tracks successful trials.</figcaption>
+    </figure>
+
+    <div class="narrow">
+      <h3>Faster and more precise executions</h3>
+      <p>Because success is counted within a fixed step budget, part of these gains reflects faster completion. With the step limit lifted, successful Screw Sorting episodes are about 38% shorter with SFEdit than with the teacher and also shorter than teleoperation.</p>
+    </div>
+    <figure class="paper wide">
+      <img src="static/img/episode_length.png" width="2000" height="608" loading="lazy" alt="Histograms of episode lengths of successful Screw Sorting rollouts: SFEdit median 144 steps, teleoperation 204, frozen teacher 233.">
+      <figcaption><b>Episode lengths of successful Screw Sorting rollouts with the step limit lifted.</b> Medians (dashed): SFEdit 144 steps, teleoperation 204, frozen teacher 233. Each histogram is normalized within its method; the last bin pools episodes longer than 400 steps.</figcaption>
+    </figure>
+    <div class="two even mid">
+      <figure class="paper">
+        <img src="static/img/case_study.webp" width="1800" height="1199" loading="lazy" alt="Rollout frames: on Screw Sorting RLT fails at the grasp, QAM hesitates, and SFEdit completes the grasp and placement; on Plate Stacking an SFEdit failure stacks onto a plate whose color was absent from the demonstrations.">
+        <figcaption><b>Representative rollouts.</b> Framed images mark the decisive moment. The examples show where executions diverge, not how often.</figcaption>
+      </figure>
+      <div>
+        <p>On Screw Sorting, RLT fails to grasp at the height of the screw and QAM hesitates, whereas SFEdit grasps the screw and aligns it with a free slot. On Plate Stacking, the gain comes mainly from grasping the shallow plates at accurate approach angles, a precise correction of the kind the transport supplies.</p>
+        <p>The failure shown, a plate stacked on one whose color is absent from the demonstrations, is a selection error of the frozen representation, which lies outside what a motion edit can correct.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="bibtex" class="band">
+  <div class="wrap narrow">
+    <h2>BibTeX</h2>
+    <div class="bib">
+      <button type="button" id="copy-bib">Copy</button>
+<pre id="bib-text">@inproceedings{guo2027sfedit,
+  title     = {Flow Policy Optimization with Steerable Editing},
+  author    = {Guo, Wenkai and Wang, Ziwei},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2027}
+}</pre>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="band foot">
+  <div class="wrap narrow">
+    <p>SFEdit · Nanyang Technological University · <a href="https://github.com/wkguo/SFEdit_sim">simulation code</a> · <a href="https://github.com/wkguo/SFEdit_real">real-robot code</a></p>
+  </div>
+</footer>
+
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="static/js/main.js"></script>
+</body>
+</html>

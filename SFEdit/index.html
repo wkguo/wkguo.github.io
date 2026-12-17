@@ -22,10 +22,10 @@
 
 <header class="band hero">
   <div class="wrap">
-    <p class="venue">ICLR 2027</p>
     <h1>Flow Policy Optimization with Steerable Editing</h1>
     <p class="authors"><span>Wenkai Guo</span><span>Ziwei Wang<sup title="Corresponding author">*</sup></span></p>
     <p class="affil">Nanyang Technological University<br><small>*Corresponding author</small></p>
+    <p class="venue">ICLR 2027</p>
     <nav class="links" aria-label="Paper and code">
       <a class="btn primary" href="https://openreview.net/pdf?id=L9X4O4FNkF" id="arxiv-link">Paper</a>
       <a class="btn" href="https://openreview.net/forum?id=L9X4O4FNkF">OpenReview</a>
@@ -288,20 +288,25 @@
     <div class="narrow">
       <h3>Online learning on the robot</h3>
     </div>
-    <div class="vgrid">
-      <figure>
-        <video src="static/videos/plate_stacking_online.mp4" poster="static/img/plate_stacking_online.jpg" width="1280" height="702" controls muted loop playsinline preload="none" data-autoplay aria-label="Plate Stacking: rollouts before online learning, the 45 minutes of learning, and rollouts after it."></video>
-        <figcaption><b>Plate Stacking.</b> Left: rollouts before online learning (5× speed). Middle: the 45 minutes of online learning (20×). Right: rollouts after it (5×).</figcaption>
-      </figure>
-      <figure>
-        <video src="static/videos/screw_sorting_online.mp4" poster="static/img/screw_sorting_online.jpg" width="1280" height="530" controls muted loop playsinline preload="none" data-autoplay aria-label="Screw Sorting: rollouts before online learning, the 45 minutes of learning, and rollouts after it."></video>
-        <figcaption><b>Screw Sorting.</b> Left: rollouts before online learning (5×). Middle: the 45 minutes of online learning (20×). Right: rollouts after it (5×).</figcaption>
-      </figure>
+    <div class="reel-wrap">
+      <div class="reel" id="reel" tabindex="0" role="region" aria-label="Robot videos, scroll sideways for more">
+        <figure class="clip" style="--ar:1280/702">
+          <video src="static/videos/plate_stacking_online.mp4" poster="static/img/plate_stacking_online.jpg" width="1280" height="702" controls muted loop playsinline preload="none" data-autoplay aria-label="Plate Stacking: rollouts before online learning, the 45 minutes of learning, and rollouts after it."></video>
+          <figcaption><b>Plate Stacking.</b> Left: rollouts before online learning (5× speed). Middle: the 45 minutes of online learning (20×). Right: rollouts after it (5×).</figcaption>
+        </figure>
+        <figure class="clip" style="--ar:1280/530">
+          <video src="static/videos/screw_sorting_online.mp4" poster="static/img/screw_sorting_online.jpg" width="1280" height="530" controls muted loop playsinline preload="none" data-autoplay aria-label="Screw Sorting: rollouts before online learning, the 45 minutes of learning, and rollouts after it."></video>
+          <figcaption><b>Screw Sorting.</b> Left: rollouts before online learning (5×). Middle: the 45 minutes of online learning (20×). Right: rollouts after it (5×).</figcaption>
+        </figure>
+        <figure class="clip" style="--ar:1280/644">
+          <video src="static/videos/screw_sorting_eval.mp4" poster="static/img/screw_sorting_eval.jpg" width="1280" height="644" controls muted loop playsinline preload="none" data-autoplay aria-label="Screw Sorting after online learning: consecutive evaluation trials with a running count of successes."></video>
+          <figcaption><b>Screw Sorting after online learning: consecutive evaluation trials.</b> The first trial plays at 1× speed, the others at 10×; the counter tracks successful trials.</figcaption>
+        </figure>
+      </div>
+      <button type="button" class="reel-btn prev" data-d="-1" aria-label="Previous video">&#8249;</button>
+      <button type="button" class="reel-btn next" data-d="1" aria-label="Next video">&#8250;</button>
     </div>
-    <figure class="vclip">
-      <video src="static/videos/screw_sorting_eval.mp4" poster="static/img/screw_sorting_eval.jpg" width="1280" height="644" controls muted loop playsinline preload="none" data-autoplay aria-label="Screw Sorting after online learning: consecutive evaluation trials with a running count of successes."></video>
-      <figcaption><b>Screw Sorting after online learning: consecutive evaluation trials.</b> The first trial plays at 1× speed, the others at 10×; the counter tracks successful trials.</figcaption>
-    </figure>
+    <div class="reel-dots" id="reel-dots" aria-hidden="true"></div>
 
     <div class="narrow">
       <h3>Faster and more precise executions</h3>

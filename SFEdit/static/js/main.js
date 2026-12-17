@@ -311,6 +311,35 @@ if (cb) cb.addEventListener('click', async () => {
 });
 }
 
+/* ---------- robot reel: arrows, dots ---------- */
+(() => {
+  const reel = document.getElementById('reel'); if (!reel) return;
+  const clips = [...reel.querySelectorAll('.clip')];
+  const prev = reel.parentNode.querySelector('.prev'), next = reel.parentNode.querySelector('.next');
+  const dots = document.getElementById('reel-dots');
+  dots.innerHTML = clips.map(() => '<i></i>').join('');
+  const cur = () => {
+    const mid = reel.scrollLeft + reel.clientWidth / 2;
+    let best = 0, bd = Infinity;
+    clips.forEach((c, i) => { const d = Math.abs(c.offsetLeft - reel.offsetLeft + c.offsetWidth / 2 - mid); if (d < bd) { bd = d; best = i; } });
+    return best;
+  };
+  const sync = () => {
+    const i = cur();
+    [...dots.children].forEach((d, k) => d.classList.toggle('on', k === i));
+    prev.disabled = reel.scrollLeft < 4;
+    next.disabled = reel.scrollLeft + reel.clientWidth > reel.scrollWidth - 4;
+  };
+  const go = d => {
+    const i = Math.max(0, Math.min(clips.length - 1, cur() + d)), c = clips[i];
+    reel.scrollTo({ left: c.offsetLeft - reel.offsetLeft - (reel.clientWidth - c.offsetWidth) / 2 });
+  };
+  prev.addEventListener('click', () => go(-1)); next.addEventListener('click', () => go(1));
+  reel.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); } else if (e.key === 'ArrowRight') { e.preventDefault(); go(1); } });
+  reel.addEventListener('scroll', () => requestAnimationFrame(sync), { passive: true });
+  addEventListener('resize', sync); sync();
+})();
+
 /* ---------- short robot clips: play while visible (not with reduced motion) ---------- */
 (() => {
   const vids = document.querySelectorAll('video[data-autoplay]');
